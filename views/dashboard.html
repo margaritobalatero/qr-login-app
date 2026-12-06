@@ -29,6 +29,7 @@
             justify-content: space-between;
             align-items: center;
             gap: 15px;
+            flex-wrap: wrap;
         }
 
         button {
@@ -52,6 +53,14 @@
         .logout,
         .delete {
             background: #dc2626;
+        }
+
+        .admin-button {
+            background: #15803d;
+        }
+
+        .admin-logout {
+            background: #d97706;
         }
 
         .carousel {
@@ -120,14 +129,17 @@
             overflow-wrap: anywhere;
         }
 
-        .edit {
-            background: #d97706;
+        /* CRUD controls are hidden in Visitor Mode */
+        .admin-only {
             display: none !important;
         }
 
-        .delete,
-        #saveButton {
-           display: none !important;
+        body.is-admin .admin-only {
+            display: inline-block !important;
+        }
+
+        body.is-admin #imageFormPanel {
+            display: block !important;
         }
 
         #message {
@@ -144,18 +156,10 @@
         }
 
         #deviceQRSection {
-    text-align: center;
-    margin: 20px auto;
-    width: 100%;
-}
-
-#deviceQR {
-    display: block;
-    width: 250px;
-    max-width: 100%;
-    height: auto;
-    margin: 15px auto;
-}
+            text-align: center;
+            margin: 20px auto;
+            width: 100%;
+        }
 
         #deviceQRStatus {
             color: #555;
@@ -169,7 +173,29 @@
             font-size: 14px;
         }
 
+        .mode-status {
+            display: inline-block;
+            padding: 8px 12px;
+            border-radius: 6px;
+            background: #e5e7eb;
+            color: #374151;
+            font-weight: bold;
+        }
+
+        body.is-admin .mode-status {
+            background: #dcfce7;
+            color: #166534;
+        }
+
+        #adminLoginPanel {
+            display: none;
+        }
+
         @media (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
+
             .carousel img {
                 height: 250px;
             }
@@ -179,10 +205,17 @@
             }
 
             header {
+                align-items: flex-start;
+            }
+
+            header > div {
                 flex-wrap: wrap;
             }
+
+            #imageSearch {
+                width: 100% !important;
+            }
         }
-        
     </style>
 </head>
 
@@ -190,30 +223,95 @@
 
 <div class="container">
 
-   
-<header>
-    <h1>Junjie Image Dashboard</h1>
+    <header>
+        <h1>Junjie Image Dashboard</h1>
 
-    <div style="display:flex; gap:8px; align-items:center;">
-        <input
-            type="search"
-            id="imageSearch"
-            placeholder="Search image title..."
-            style="width:200px; margin:0;"
-        >
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <input
+                type="search"
+                id="imageSearch"
+                placeholder="Search image title..."
+                style="width:200px; margin:0;"
+            >
 
-        <button type="button" onclick="searchImages()">
-            Search
-        </button>
+            <button type="button" onclick="searchImages()">
+                Search
+            </button>
 
-        <button type="button" onclick="clearImageSearch()">
-            Clear
-        </button>
-    </div>
+            <button type="button" onclick="clearImageSearch()">
+                Clear
+            </button>
+        </div>
 
-    <button class="logout" onclick="logout()">Logout</button>
-</header>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+            <span id="modeStatus" class="mode-status">
+                Visitor Mode
+            </span>
 
+            <button
+                type="button"
+                id="adminLoginButton"
+                class="admin-button"
+                onclick="showAdminLogin()"
+            >
+                Admin Login
+            </button>
+
+            <button
+                type="button"
+                id="adminLogoutButton"
+                class="admin-logout"
+                onclick="adminLogout()"
+                hidden
+            >
+                Admin Logout
+            </button>
+
+            <button class="logout" onclick="logout()">
+                Logout
+            </button>
+        </div>
+    </header>
+
+    <!-- ADMIN LOGIN -->
+    <section class="panel" id="adminLoginPanel">
+
+        <h2>Administrator Login</h2>
+
+        <form id="adminLoginForm">
+
+            <label for="adminUsername">Username</label>
+            <input
+                type="text"
+                id="adminUsername"
+                autocomplete="username"
+                required
+            >
+
+            <label for="adminPassword">Password</label>
+            <input
+                type="password"
+                id="adminPassword"
+                autocomplete="current-password"
+                required
+            >
+
+            <button type="submit">
+                Login as Administrator
+            </button>
+
+            <button
+                type="button"
+                onclick="hideAdminLogin()"
+            >
+                Cancel
+            </button>
+
+        </form>
+
+        <p id="adminMessage"></p>
+
+    </section>
 
     <!-- ADD DEVICE -->
     <section class="panel">
@@ -236,9 +334,8 @@
             </p>
 
             <p class="notice">
-                Only share this QR code with someone you want
-                to authorize. It expires after 2 minutes and
-                can only be used once.
+                This QR code grants Visitor Mode only.
+                It expires after 2 minutes and can only be used once.
             </p>
 
             <button type="button" onclick="closeDeviceQR()">
@@ -264,7 +361,7 @@
     </section>
 
     <!-- ADD / EDIT IMAGE -->
-    <section class="panel">
+    <section class="panel admin-only" id="imageFormPanel">
 
         <h2 id="formTitle">Add New Image</h2>
 

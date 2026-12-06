@@ -20,6 +20,24 @@ function getBaseURL(req) {
     return `${req.protocol}://${req.get("host")}`;
 }
 
+function regenerateSession(req) {
+    return new Promise((resolve, reject) => {
+        req.session.regenerate(error => {
+            if (error) reject(error);
+            else resolve();
+        });
+    });
+}
+
+function saveSession(req) {
+    return new Promise((resolve, reject) => {
+        req.session.save(error => {
+            if (error) reject(error);
+            else resolve();
+        });
+    });
+}
+
 async function createToken(mode) {
     const token = generateUniqueToken();
 
@@ -39,13 +57,7 @@ async function generateQR(req, res) {
         const token = await createToken("initial");
 
         req.session.loginRequest = token;
-
-        await new Promise((resolve, reject) => {
-            req.session.save(error => {
-                if (error) reject(error);
-                else resolve();
-            });
-        });
+        await saveSession(req);
 
         const loginUrl =
             `${getBaseURL(req)}/api/verify/${token}`;
@@ -98,7 +110,6 @@ async function verifyQR(req, res) {
     try {
         const token = req.params.token;
 
-        // Atomically approve a valid, unused token
         const record = await LoginToken.findOneAndUpdate(
             {
                 token,
@@ -119,30 +130,32 @@ async function verifyQR(req, res) {
             );
         }
 
-        req.session.user = DUMMY_USER;
+        try {
+            await regenerateSession(req);
 
-        req.session.save(async error => {
-            if (error) {
-                console.error("Phone session error:", error);
+            req.session.user = DUMMY_USER;
+            req.session.isAdmin = false;
 
-                await LoginToken.updateOne(
-                    { token, approved: true },
-                    { $set: { approved: false } }
-                );
+            await saveSession(req);
 
-                return res.status(500).send("Phone login failed.");
-            }
+        } catch (sessionError) {
+            console.error("Phone session error:", sessionError);
 
-            console.log("A device logged in successfully.");
+            await LoginToken.updateOne(
+                { token, approved: true },
+                { $set: { approved: false } }
+            );
 
-            // Additional-device QR codes are single-use.
-            // Original PC QR stays available for PC polling.
-            if (record.mode === "device") {
-                await LoginToken.deleteOne({ token });
-            }
+            return res.status(500).send("Phone login failed.");
+        }
 
-            res.redirect("/dashboard");
-        });
+        console.log("A device logged in successfully.");
+
+        if (record.mode === "device") {
+            await LoginToken.deleteOne({ token });
+        }
+
+        res.redirect("/dashboard");
 
     } catch (error) {
         console.error("QR verification error:", error);
@@ -170,37 +183,55 @@ async function checkStatus(req, res) {
 
         if (!record) {
             delete req.session.loginRequest;
+            await saveSession(req);
 
             return res.json({
                 status: "expired"
             });
         }
 
-        if (record.approved) {
-            req.session.user = DUMMY_USER;
-            delete req.session.loginRequest;
-
-            return req.session.save(async error => {
-                if (error) {
-                    console.error("PC session error:", error);
-
-                    return res.status(500).json({
-                        status: "error"
-                    });
-                }
-
-                await LoginToken.deleteOne({ token });
-
-                console.log("PC logged in successfully.");
-
-                res.json({
-                    status: "approved"
-                });
+        if (!record.approved) {
+            return res.json({
+                status: "pending"
             });
         }
 
+        try {
+            await regenerateSession(req);
+
+            req.session.user = DUMMY_USER;
+            req.session.isAdmin = false;
+
+            await saveSession(req);
+
+                } catch (sessionError) {
+            console.error("PC session error:", sessionError);
+
+            // Allow the QR approval process to be retried
+            // if the PC session could not be established.
+            try {
+                await LoginToken.updateOne(
+                    { token, approved: true },
+                    { $set: { approved: false } }
+                );
+            } catch (resetError) {
+                console.error(
+                    "Could not reset QR approval:",
+                    resetError
+                );
+            }
+
+            return res.status(500).json({
+                status: "error"
+            });
+        }
+
+        await LoginToken.deleteOne({ token });
+
+        console.log("PC logged in successfully.");
+
         res.json({
-            status: "pending"
+            status: "approved"
         });
 
     } catch (error) {

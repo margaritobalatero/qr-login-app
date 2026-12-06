@@ -12,7 +12,7 @@ async function connectDB() {
     // Reuse a connection attempt already in progress
     if (!connectionPromise) {
         connectionPromise = mongoose.connect(
-            process.env.MONGODB_URI,
+            process.env.MONGO_URI,
             {
                 dbName: "junjie-mern"
             }
