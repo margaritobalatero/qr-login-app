@@ -109,7 +109,7 @@ async function verifyQR(req, res) {
                 $set: { approved: true }
             },
             {
-                new: true
+                returnDocument: "after",
             }
         );
 

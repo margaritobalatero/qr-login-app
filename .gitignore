@@ -47,3 +47,5 @@ build/
 
 # Vercel configuration
 .vercel/
+.vercel
+.env*

@@ -77,7 +77,7 @@ async function updateImage(req, res) {
                 imageUrl: imageUrl.trim()
             },
             {
-                new: true,
+                returnDocument: "after",
                 runValidators: true
             }
         );

@@ -6,6 +6,7 @@ let currentSlide = 0;
 let editingId = null;
 let autoplay = true;
 let autoplayTimer = null;
+let isAdmin = false;
 
 const carouselImage = document.getElementById("carouselImage");
 const slideTitle = document.getElementById("slideTitle");
@@ -20,6 +21,15 @@ const saveButton = document.getElementById("saveButton");
 const cancelButton = document.getElementById("cancelButton");
 
 const imageSearch = document.getElementById("imageSearch");
+
+const adminLoginPanel = document.getElementById("adminLoginPanel");
+const adminLoginForm = document.getElementById("adminLoginForm");
+const adminUsername = document.getElementById("adminUsername");
+const adminPassword = document.getElementById("adminPassword");
+const adminMessage = document.getElementById("adminMessage");
+const adminLoginButton = document.getElementById("adminLoginButton");
+const adminLogoutButton = document.getElementById("adminLogoutButton");
+const modeStatus = document.getElementById("modeStatus");
 
 // Device QR elements
 const generateDeviceQRButton =
@@ -36,18 +46,27 @@ const deviceQRStatus =
 
 let deviceQRTimer = null;
 
-// API helper
+// =====================================
+// API HELPER
+// =====================================
+
+
 async function apiRequest(url, options = {}) {
+    const {
+        suppressLoginRedirect = false,
+        ...fetchOptions
+    } = options;
+
     const response = await fetch(url, {
-        ...options,
+        ...fetchOptions,
         credentials: "same-origin",
         headers: {
             "Content-Type": "application/json",
-            ...options.headers
+            ...fetchOptions.headers
         }
     });
 
-    if (response.status === 401) {
+    if (response.status === 401 && !suppressLoginRedirect) {
         window.location.replace("/");
         throw new Error("Your session has expired. Please log in again.");
     }
@@ -61,7 +80,119 @@ async function apiRequest(url, options = {}) {
     return data;
 }
 
-// Generate QR for another device
+
+// =====================================
+// ADMIN STATUS
+// =====================================
+
+function updateAdminInterface() {
+    document.body.classList.toggle("is-admin", isAdmin);
+
+    modeStatus.textContent = isAdmin
+        ? "Admin Mode"
+        : "Visitor Mode";
+
+    adminLoginButton.hidden = isAdmin;
+    adminLogoutButton.hidden = !isAdmin;
+
+    if (!isAdmin) {
+        cancelEdit();
+    }
+
+    displayImageList();
+}
+
+async function checkAdminStatus() {
+    try {
+        const data = await apiRequest("/api/admin/status");
+
+        isAdmin = data.isAdmin === true;
+
+        updateAdminInterface();
+
+    } catch (error) {
+        console.error("Could not check admin status:", error);
+    }
+}
+
+// =====================================
+// ADMIN LOGIN
+// =====================================
+
+function showAdminLogin() {
+    adminLoginPanel.style.display = "block";
+    adminMessage.textContent = "";
+
+    adminLoginPanel.scrollIntoView({
+        behavior: "smooth",
+        block: "center"
+    });
+}
+
+function hideAdminLogin() {
+    adminLoginPanel.style.display = "none";
+    adminLoginForm.reset();
+    adminMessage.textContent = "";
+}
+
+adminLoginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const username = adminUsername.value.trim();
+    const password = adminPassword.value;
+
+    try {
+        adminMessage.textContent = "Checking credentials...";
+
+        const data = await apiRequest("/api/admin/login", {
+    method: "POST",
+    suppressLoginRedirect: true,
+    body: JSON.stringify({
+        username,
+        password
+    })
+});
+
+        isAdmin = data.isAdmin === true;
+
+        updateAdminInterface();
+        hideAdminLogin();
+
+        adminMessage.textContent = "";
+
+        message.textContent = "Administrator login successful!";
+
+    } catch (error) {
+        adminMessage.textContent = error.message;
+    }
+});
+
+// =====================================
+// ADMIN LOGOUT
+// =====================================
+
+async function adminLogout() {
+    try {
+        const data = await apiRequest("/api/admin/logout", {
+            method: "POST"
+        });
+
+        isAdmin = false;
+
+        updateAdminInterface();
+
+        message.textContent = data.message ||
+            "Returned to Visitor Mode.";
+
+    } catch (error) {
+        message.textContent = error.message;
+    }
+}
+
+// =====================================
+// GENERATE QR FOR ANOTHER DEVICE
+// =====================================
+
 async function generateDeviceQR() {
     try {
         generateDeviceQRButton.disabled = true;
@@ -81,7 +212,6 @@ async function generateDeviceQR() {
         deviceQRStatus.textContent =
             "Waiting for another device to scan...";
 
-        // QR expires after 2 minutes
         deviceQRTimer = setTimeout(() => {
             deviceQR.removeAttribute("src");
 
@@ -108,7 +238,10 @@ function closeDeviceQR() {
     deviceQRStatus.textContent = "";
 }
 
-// READ: Load images
+// =====================================
+// READ: LOAD IMAGES
+// =====================================
+
 async function loadImages() {
     try {
         images = await apiRequest(API);
@@ -125,7 +258,10 @@ async function loadImages() {
     }
 }
 
-// Display carousel slide
+// =====================================
+// CAROUSEL
+// =====================================
+
 function displaySlide() {
     if (images.length === 0) {
         carouselImage.removeAttribute("src");
@@ -160,7 +296,10 @@ function previousSlide() {
     displaySlide();
 }
 
-// Autoplay
+// =====================================
+// AUTOPLAY
+// =====================================
+
 function startAutoplay() {
     clearInterval(autoplayTimer);
 
@@ -182,9 +321,17 @@ function toggleAutoplay() {
     }
 }
 
-// CREATE / UPDATE
+// =====================================
+// CREATE / UPDATE IMAGE
+// =====================================
+
 imageForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+
+    if (!isAdmin) {
+        message.textContent = "Administrator access required.";
+        return;
+    }
 
     const title = titleInput.value.trim();
     const imageUrl = imageUrlInput.value.trim();
@@ -218,7 +365,10 @@ imageForm.addEventListener("submit", async (event) => {
     }
 });
 
-// Display CRUD list
+// =====================================
+// DISPLAY IMAGE LIST
+// =====================================
+
 function displayImageList(list = images) {
     imageList.replaceChildren();
 
@@ -243,7 +393,9 @@ function displayImageList(list = images) {
 
         info.appendChild(name);
 
-        const editButton = document.createElement("button");
+        item.append(thumbnail, info);
+
+                const editButton = document.createElement("button");
         editButton.textContent = "Edit";
         editButton.className = "edit";
 
@@ -259,19 +411,21 @@ function displayImageList(list = images) {
             deleteImage(image._id);
         });
 
-        item.append(
-            thumbnail,
-            info,
-            editButton,
-            deleteButton
-        );
+        item.append(editButton, deleteButton);
 
         imageList.appendChild(item);
     });
 }
 
-// Load image data into form
+// =====================================
+// EDIT IMAGE
+// =====================================
+
 function editImage(id) {
+    if (!isAdmin) {
+        message.textContent = "Administrator access required.";
+        return;
+    }
     const image = images.find(item => item._id === id);
 
     if (!image) return;
@@ -287,10 +441,16 @@ function editImage(id) {
     saveButton.textContent = "Update Image";
     cancelButton.hidden = false;
 
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({
+        top: 0,
+        behavior: "smooth"
+    });
 }
 
-// Cancel edit
+// =====================================
+// CANCEL EDIT
+// =====================================
+
 function cancelEdit() {
     editingId = null;
 
@@ -303,8 +463,16 @@ function cancelEdit() {
     cancelButton.hidden = true;
 }
 
-// DELETE
+// =====================================
+// DELETE IMAGE
+// =====================================
+
 async function deleteImage(id) {
+    if (!isAdmin) {
+        message.textContent = "Administrator access required.";
+        return;
+    }
+
     const confirmed = confirm(
         "Are you sure you want to delete this image?"
     );
@@ -325,12 +493,18 @@ async function deleteImage(id) {
     }
 }
 
+// =====================================
+// SEARCH IMAGES
+// =====================================
+
 function searchImages() {
     const query = imageSearch.value.trim().toLowerCase();
 
     const filteredImages = images.filter(image =>
         image.title.toLowerCase().includes(query)
     );
+
+    currentSlide = 0;
 
     displayImageList(filteredImages);
 
@@ -341,7 +515,6 @@ function searchImages() {
         return;
     }
 
-    currentSlide = 0;
     displayFilteredSlide(filteredImages);
 }
 
@@ -356,41 +529,30 @@ function displayFilteredSlide(filteredImages) {
         `${currentSlide + 1} / ${filteredImages.length}`;
 }
 
-
-function searchImages() {
-    const query = imageSearch.value.trim().toLowerCase();
-
-    const filteredImages = images.filter(image =>
-        image.title.toLowerCase().includes(query)
-    );
-
-    currentSlide = 0;
-
-    displayImageList(filteredImages);
-
-    if (filteredImages.length === 0) {
-        carouselImage.removeAttribute("src");
-        slideTitle.textContent = "No matching images found";
-        slideCounter.textContent = "0 / 0";
-        return;
-    }
-
-    displayFilteredSlide(filteredImages);
-}
-
 function clearImageSearch() {
     imageSearch.value = "";
     currentSlide = 0;
+
     displayImageList();
     displaySlide();
 }
 
+// =====================================
+// FULL LOGOUT
+// =====================================
 
-// Logout current device only
 function logout() {
     window.location.replace("/logout");
 }
 
-// Initialize dashboard
-loadImages();
-startAutoplay();
+// =====================================
+// INITIALIZE DASHBOARD
+// =====================================
+
+async function initializeDashboard() {
+    await checkAdminStatus();
+    await loadImages();
+    startAutoplay();
+}
+
+initializeDashboard();
